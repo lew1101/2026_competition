@@ -4,10 +4,11 @@ import random
 from pathlib import Path
 from ament_index_python.packages import get_package_share_directory, get_package_prefix
 from launch import LaunchDescription
-from launch.actions import AppendEnvironmentVariable, IncludeLaunchDescription
+from launch.actions import AppendEnvironmentVariable, DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command
+from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch.actions import ExecuteProcess
 
 def generate_launch_description():  
@@ -15,14 +16,21 @@ def generate_launch_description():
 
     # Retrieving directory paths
     custom_plugins_path = Path(get_package_prefix('custom_plugins')) / 'lib'
-    my_robot_desc_dir = Path(get_package_share_directory('my_robot_pkg'))
+    vehicle_desc_dir = Path(get_package_share_directory('vehicle_description'))
     my_robot_bringup_dir = Path(get_package_share_directory('my_robot_bringup'))
     ros_gz_sim_dir = Path(get_package_share_directory('ros_gz_sim'))
     score_tracker_dir = Path(get_package_share_directory('score_tracker_pkg'))
     world_dir = Path(get_package_share_directory('world_pkg'))
 
     # Joining the directory paths with the specific files I want
-    urdf_path = my_robot_desc_dir / 'urdf' / 'my_robot.urdf.xacro'
+    default_urdf_path = vehicle_desc_dir / 'urdf' / 'my_robot.urdf.xacro'
+    ld.add_action(DeclareLaunchArgument(
+        'urdf_file', default_value=default_urdf_path.as_posix(),
+        description='Robot Xacro file to spawn.'))
+    ld.add_action(DeclareLaunchArgument(
+        'gz_extra_args', default_value='',
+        description='Additional Gazebo command-line arguments.'))
+    urdf_path = LaunchConfiguration('urdf_file')
     gazebo_config_path = my_robot_bringup_dir / 'config' / 'gazebo_bridge.yaml'
     gui_config_path = my_robot_bringup_dir / 'config' / 'keypublisher.config'
 
@@ -52,7 +60,8 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             (ros_gz_sim_dir / 'launch' / 'gz_sim.launch.py').as_posix() # Adding .as_posix() converts the path type objects to string
         ),
-        launch_arguments={'gz_args': [sdf_path.as_posix(), ' -r', f' --gui-config {gui_config_path.as_posix()}']}.items()
+        launch_arguments={'gz_args': [sdf_path.as_posix(), ' -r', f' --gui-config {gui_config_path.as_posix()}',
+                                      ' ', LaunchConfiguration('gz_extra_args')]}.items()
     )
 
     # Setting up the robot state publisher node
@@ -61,7 +70,8 @@ def generate_launch_description():
         executable='robot_state_publisher',
         output='screen',
         parameters=[{
-            'robot_description': Command(['xacro ', urdf_path.as_posix()])
+            'robot_description': ParameterValue(
+                Command(['xacro ', urdf_path]), value_type=str)
         }]
     )
 
