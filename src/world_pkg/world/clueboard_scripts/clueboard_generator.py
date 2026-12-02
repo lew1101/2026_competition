@@ -1,11 +1,16 @@
 import csv
+import os
+import random
+import string
+from pathlib import Path
+
 import cv2
 import numpy as np
-import requests
-import shutil
+from PIL import Image, ImageDraw, ImageFont
 
-from pathlib import Path
-from PIL import Image, ImageFont, ImageDraw
+CLUE_LABELS = ("SIZE", "VICTIM", "CRIME", "TIME", "PLACE", "MOTIVE", "WEAPON", "BANDIT")
+CLUE_CHARACTERS = string.ascii_uppercase + string.digits
+
 
 def quick_clear(path, file_type):
     '''
@@ -25,59 +30,44 @@ def quick_clear(path, file_type):
         print(f"Directory not found. Created empty folder at: {path}")
 
 
+def generate_random_clue(rng):
+    # Match generate_random_text() in train/text_crnn/train_crnn.ipynb.
+    words = [
+        "".join(rng.choices(CLUE_CHARACTERS, k=rng.randint(2, 8)))
+        for _ in range(rng.randint(1, 3))
+    ]
+    return " ".join(words)[:11].rstrip()
+
+
 def loadCrimesProfileCompetition(script_folder_path):
-    '''
-    @brief returns a set of clues for one game and save them to plates.csv
-
-    @retval clue dictionary of the form 
-                [size:value, victim:value, ...
-                 crime:value,time:value,
-                 place:value,motive:value,
-                 weapon:value,bandit:value]
-    '''
-    URL = "https://phas.ubc.ca/~miti/ENPH353/ENPH353Clues.csv"
-
-    print("Loading clues ...")
-    response = None
-    try:
-        response = requests.get(URL, timeout=2)
-        response.raise_for_status()
-    except requests.exceptions.RequestException as e:
-        # This will catch HTTPError, ConnectionError, Timeout, etc.
-        print(f"The request failed: {e}")
-
-    if response is None:
-        print("Could not download clues. Using default clues!")
-        key_list = ["SIZE", "CRIME", "PLACE", "WEAPON", 
-                    "VICTIM", "TIME", "MOTIVE", "BANDIT",]
-        value_list = ["D 3", "D SPIN", "D HALLWAY", "D WHEEL",
-                      "D ELECTRONS", "D BIG BANG", "D NEGATIVITY", "D PROTON"]
+    """Generate clue values and write the score tracker's answer key."""
+    seed_setting = os.environ.get("ENPH353_CLUE_SEED")
+    if seed_setting is None:
+        seed = random.SystemRandom().getrandbits(64)
     else:
-        raw = response.text.split('\n')
-        key_list   = raw[0].split(',')
-        value_list = raw[1].split(',')
+        try:
+            seed = int(seed_setting)
+        except ValueError:
+            raise ValueError("ENPH353_CLUE_SEED must be an integer.") from None
 
-    print("### CLUES USED: ")
-    # We save the clues to clues.csv
-    with open(script_folder_path / "clues.csv", 'w') as plates_file:
-        csvwriter = csv.writer(plates_file)
+    print(f"ENPH353_CLUE_SEED={seed}", flush=True)
+    rng = random.Random(seed)
+    clues = [(label, generate_random_clue(rng)) for label in CLUE_LABELS]
 
-        for (key, value) in zip(key_list, value_list):
-            csvwriter.writerow([key, value.upper()])
-            print(key.upper() + ":" + value.upper())
-
-    #We put the clues and values in a list to be displayed on the boards
-    clues = [[key.upper(), value.upper()] for key, value in zip(key_list, value_list)]
+    with (script_folder_path / "clues.csv").open("w", newline="", encoding="utf-8") as plates_file:
+        csv.writer(plates_file).writerows(clues)
+    for label, value in clues:
+        print(f"{label}:{value}")
 
     return clues
-        
+
 
 def banner_generator(script_dir, num_signs):
     '''
     @brief
     '''
 
-    # Download clues from website:
+    text = loadCrimesProfileCompetition(script_dir.parent)
 
     output_path = script_dir.parent / 'models' / 'clue_board' / 'banners'
     base_banner_path = script_dir.parent / "clueboard_scripts" / "clue_banner.png"
@@ -87,8 +77,6 @@ def banner_generator(script_dir, num_signs):
     banner_paths_array = []
 
     banner = cv2.imread(base_banner_path.as_posix())
-
-    text = loadCrimesProfileCompetition(script_dir.parent)
 
     # Generate the images with text
     for i in range(num_signs):
